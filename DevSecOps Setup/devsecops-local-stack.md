@@ -150,3 +150,112 @@ docker compose -f docker-compose.core.yml -f artifacts/docker-compose.artifacts.
 ## 10. Next Step
 
 With core + deploy-targets running, you have everything needed for a real pipeline: SCM → CI/CD agent with security tools → registry → deploy targets (internal/external, staging/prod) → DAST. Next: the actual **Jenkinsfile** implementing secrets scan → SAST → SCA → build → image scan → sign → push → deploy to the right target → DAST — say the word and I'll write it against these exact container names, ports, and credential IDs.
+
+
+
+
+Yes — the `devsecops-local-stack.zip` I gave you last has everything needed: `docker-compose.core.yml` + the 4 optional tier files (`artifacts/`, `deploy-targets/`, `monitoring/`, `workstation/`) + both Jenkins Dockerfiles + `.env.example` + `SETUP.md`. Nothing missing — that's the complete, current version.
+
+Here's the full command reference for running it:
+
+## 1. First-Time Setup
+
+```bash
+cd devsecops-local-stack
+cp .env.example .env
+nano .env    # or any editor — set real passwords, leave JENKINS_AGENT_SECRET for step 3
+```
+
+## 2. Build & Start Core Tier (always required)
+
+```bash
+docker compose -f docker-compose.core.yml build
+docker compose -f docker-compose.core.yml up -d
+docker compose -f docker-compose.core.yml ps
+```
+
+## 3. Connect the Jenkins Agent (manual — Jenkins generates the secret)
+
+```bash
+# After creating the node in Jenkins UI (Manage Jenkins > Nodes > New Node)
+# and copying its secret into .env as JENKINS_AGENT_SECRET:
+docker compose -f docker-compose.core.yml up -d jenkins-agent
+docker compose -f docker-compose.core.yml logs -f jenkins-agent
+```
+
+## 4. Bring Up Optional Tiers (layer on top of core)
+
+```bash
+# Deploy targets (internal/external, staging/prod)
+docker compose -f docker-compose.core.yml -f deploy-targets/docker-compose.deploy-targets.yml up -d
+
+# Artifacts (Nexus)
+docker compose -f docker-compose.core.yml -f artifacts/docker-compose.artifacts.yml up -d
+
+# Monitoring (Prometheus/Grafana/cAdvisor)
+docker compose -f docker-compose.core.yml -f monitoring/docker-compose.monitoring.yml up -d
+
+# Dev workstation (interactive, on-demand — not a background service)
+docker compose -f docker-compose.core.yml -f workstation/docker-compose.workstation.yml run --rm dev-workstation bash
+```
+
+## 5. Everything At Once
+
+```bash
+docker compose \
+  -f docker-compose.core.yml \
+  -f artifacts/docker-compose.artifacts.yml \
+  -f deploy-targets/docker-compose.deploy-targets.yml \
+  -f monitoring/docker-compose.monitoring.yml \
+  up -d
+```
+
+## 6. Day-to-Day Operations
+
+```bash
+# Check status of everything
+docker compose -f docker-compose.core.yml -f deploy-targets/docker-compose.deploy-targets.yml ps
+
+# Tail logs for one service
+docker compose -f docker-compose.core.yml logs -f jenkins-controller
+
+# Restart one service
+docker compose -f docker-compose.core.yml restart sonarqube
+
+# Get Jenkins initial admin password (first run only)
+docker exec jenkins-controller cat /var/jenkins_home/secrets/initialAdminPassword
+
+# Get Nexus initial admin password (first run only)
+docker exec nexus cat /nexus-data/admin.password
+
+# Shell into any container to poke around
+docker exec -it jenkins-agent bash
+```
+
+## 7. Stop / Reset
+
+```bash
+# Stop a tier, keep data
+docker compose -f docker-compose.core.yml -f deploy-targets/docker-compose.deploy-targets.yml down
+
+# Stop everything, wipe ALL data (clean slate)
+docker compose \
+  -f docker-compose.core.yml \
+  -f artifacts/docker-compose.artifacts.yml \
+  -f deploy-targets/docker-compose.deploy-targets.yml \
+  -f monitoring/docker-compose.monitoring.yml \
+  down -v
+```
+
+## 8. Quick Full-Stack Health Check
+
+```bash
+curl -s http://localhost:3000/api/healthz          # Gitea
+curl -s http://localhost:8080/login                # Jenkins
+curl -s http://localhost:9000/api/system/status     # SonarQube
+curl -s http://localhost:8200/v1/sys/health          # Vault
+curl -s http://localhost:5000/v2/_catalog             # Registry
+curl -s http://localhost:8090/JSON/core/view/version/  # ZAP
+```
+
+Run core → confirm health checks pass → then say the word and I'll write the Jenkinsfile against these exact container names/ports/credentials.
