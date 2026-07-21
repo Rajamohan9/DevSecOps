@@ -1,0 +1,14 @@
+git:latest
+github:latest
+gitea:latest
+workflow-aggregator:latest
+docker-workflow:latest
+sonar:latest
+credentials-binding:latest
+blueocean:latest
+htmlpublisher:latest
+warnings-ng:latest
+pipeline-stage-view:latest
+pipeline-utility-steps:latest
+timestamper:latest
+ws-cleanup:latest
